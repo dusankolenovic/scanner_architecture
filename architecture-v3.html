@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scanner — Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --coral: #F27059; --coral-deep: #D95A3F; --peach: #FFB088; --peach-soft: #FFDCC8;
+    --teal: #3DB8B0; --sky: #6BA3E8; --lavender: #9B8FD4; --amber: #F29E4C; --amber-deep: #D88A3A;
+    --navy: #1E2A3A; --navy-soft: #2A3548;
+    --cream: #FFF5EB; --cream-warm: #FFF9F3;
+    --bg: #FAF8F5;
+    --ink-900: rgba(30,42,58,1); --ink-800: rgba(30,42,58,0.85); --ink-700: rgba(30,42,58,0.68);
+    --ink-500: rgba(30,42,58,0.42); --ink-400: rgba(30,42,58,0.30);
+    --ink-300: rgba(30,42,58,0.18); --ink-200: rgba(30,42,58,0.09);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); font-family: 'Figtree', system-ui, sans-serif; color: var(--ink-700); -webkit-font-smoothing: antialiased; }
+
+  .page { max-width: 1100px; margin: 0 auto; padding: 48px 40px 80px; }
+  .page-title { font-size: 22px; font-weight: 300; letter-spacing: -0.01em; color: var(--navy); margin-bottom: 4px; }
+  .page-sub { font-size: 12px; color: var(--ink-500); margin-bottom: 36px; }
+
+  .board { background: #fff; border-radius: 20px; border: 1px solid var(--ink-200); padding: 36px 40px; }
+
+  /* ---- Connectors ---- */
+  .conn { display: flex; justify-content: center; height: 28px; position: relative; }
+  .conn::before { content: ''; position: absolute; top: 0; bottom: 6px; left: 50%; width: 1px; background: var(--ink-300); }
+  .conn::after { content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--ink-300); }
+
+  /* ---- Section labels ---- */
+  .section { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--navy); margin-bottom: 10px; }
+
+  /* ---- Row ---- */
+  .row { display: flex; gap: 10px; }
+
+  /* ---- Cards ---- */
+  .c {
+    border-radius: 10px; padding: 12px 16px; flex: 1;
+    display: flex; flex-direction: column; justify-content: center; min-height: 60px;
+  }
+  .c .tag { font-size: 8px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; margin-bottom: 3px; }
+  .c .name { font-size: 13px; font-weight: 600; color: var(--navy); line-height: 1.3; }
+  .c .desc { font-size: 10.5px; color: var(--ink-500); line-height: 1.5; margin-top: 3px; }
+  .c .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9px; color: var(--ink-400); margin-top: 4px; }
+
+  /* Variants */
+  .c.trigger { background: var(--cream); border: 1px solid var(--ink-200); }
+  .c.trigger .tag { color: var(--coral); }
+
+  .c.step { background: var(--cream-warm); border: 1px solid var(--ink-200); }
+  .c.step .tag { color: var(--ink-500); }
+
+  .c.core { background: var(--cream-warm); border: 1px solid rgba(242,112,89,0.20); }
+  .c.core .tag { color: var(--coral); }
+
+  .c.filter { background: var(--cream-warm); border: 1px solid rgba(242,112,89,0.20); }
+  .c.filter .tag { color: var(--coral-deep); }
+
+  .c.discard { background: var(--cream); border: 1px dashed var(--ink-300); }
+  .c.discard .tag { color: var(--ink-400); }
+  .c.discard .name { color: var(--ink-500); }
+
+  .c.pass { background: rgba(61,184,176,0.06); border: 1px solid rgba(61,184,176,0.22); }
+  .c.pass .tag { color: var(--teal); }
+
+  .c.db { background: var(--navy); border: none; }
+  .c.db .tag { color: var(--peach); }
+  .c.db .name { color: #fff; }
+  .c.db .desc { color: rgba(255,255,255,0.50); }
+
+  .c.out { background: var(--cream-warm); border: 1px solid rgba(107,163,232,0.22); }
+  .c.out .tag { color: var(--sky); }
+
+  .c.log { background: rgba(107,163,232,0.04); border: 1px solid rgba(107,163,232,0.16); }
+  .c.log .tag { color: var(--sky); }
+
+  /* ---- Accent cards (pop) ---- */
+  .c.accent-amber { background: rgba(242,158,76,0.08); border: 1.5px solid rgba(242,158,76,0.35); }
+  .c.accent-amber .tag { color: var(--amber-deep); font-size: 8.5px; }
+  .c.accent-amber .name { color: var(--navy); }
+
+  .c.accent-coral { background: rgba(242,112,89,0.07); border: 1.5px solid rgba(242,112,89,0.30); }
+  .c.accent-coral .tag { color: var(--coral-deep); font-size: 8.5px; }
+
+  /* ---- Fetch groups ---- */
+  .fetch-group { border: 1px dashed var(--ink-200); border-radius: 12px; background: var(--cream-warm); padding: 12px 14px; flex: 1; }
+  .fetch-group .label { font-size: 8.5px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; margin-bottom: 8px; }
+  .fetch-group .pills { display: flex; flex-wrap: wrap; gap: 3.5px; }
+  .fetch-group .pill { font-size: 8.5px; font-weight: 500; color: var(--ink-700); background: #fff; border: 1px solid var(--ink-200); border-radius: 999px; padding: 2.5px 8px; }
+  .fetch-group .note { font-size: 9.5px; color: var(--ink-400); margin-top: 8px; line-height: 1.4; }
+
+  /* ---- Dedupe panel ---- */
+  .dedupe-panel {
+    border-radius: 14px; border: 1.5px solid rgba(155,143,212,0.30);
+    background: linear-gradient(180deg, rgba(155,143,212,0.05) 0%, rgba(155,143,212,0.02) 100%);
+    padding: 18px 20px; margin-bottom: 10px;
+  }
+  .dedupe-panel .panel-title {
+    font-size: 14px; font-weight: 600; color: var(--navy); margin-bottom: 4px;
+  }
+  .dedupe-panel .panel-sub {
+    font-size: 11px; color: var(--ink-500); margin-bottom: 16px; line-height: 1.5;
+  }
+
+  .weight-grid { display: flex; gap: 8px; margin-bottom: 14px; }
+  .weight-card {
+    flex: 1; background: #fff; border-radius: 8px; border: 1px solid var(--ink-200);
+    padding: 10px 12px; text-align: center;
+  }
+  .weight-card .pct { font-size: 22px; font-weight: 700; color: var(--lavender); line-height: 1; }
+  .weight-card .wlabel { font-size: 10px; font-weight: 600; color: var(--navy); margin-top: 4px; }
+  .weight-card .wrule { font-size: 9px; color: var(--ink-400); margin-top: 2px; }
+
+  .score-bar { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .score-track { flex: 1; height: 8px; border-radius: 999px; background: linear-gradient(90deg, var(--teal) 0%, var(--teal) 79.5%, var(--ink-300) 80%, var(--ink-300) 80.5%, var(--coral) 80.5%, var(--coral) 100%); position: relative; }
+  .score-marker { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--navy); border-radius: 1px; }
+  .score-labels { display: flex; justify-content: space-between; font-size: 9px; color: var(--ink-500); margin-top: 4px; }
+  .score-labels strong { color: var(--navy); font-weight: 600; }
+  .dedupe-note { font-size: 10px; color: var(--ink-400); margin-top: 10px; line-height: 1.5; }
+  .dedupe-note code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9px; background: var(--ink-200); padding: 1px 5px; border-radius: 4px; color: var(--navy); }
+
+  /* ---- Health sidebar ---- */
+  .health-sidebar {
+    border-radius: 10px; border: 1.5px solid rgba(242,158,76,0.35);
+    background: rgba(242,158,76,0.06); padding: 14px 16px; width: 200px; flex-shrink: 0;
+  }
+  .health-sidebar .tag { font-size: 8.5px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: var(--amber-deep); margin-bottom: 6px; }
+  .health-sidebar .name { font-size: 13px; font-weight: 600; color: var(--navy); margin-bottom: 4px; }
+  .health-sidebar .desc { font-size: 10px; color: var(--ink-500); line-height: 1.5; }
+  .gauge { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .gauge-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--ink-200); overflow: hidden; }
+  .gauge-fill { height: 100%; border-radius: 999px; }
+  .gauge-label { font-size: 8px; font-weight: 600; color: var(--ink-400); white-space: nowrap; }
+
+  /* ---- Feedback strip ---- */
+  .feedback-strip {
+    margin-top: 24px; padding: 14px 18px; border-radius: 12px;
+    border: 1.5px solid rgba(155,143,212,0.35);
+    background: linear-gradient(135deg, rgba(155,143,212,0.06) 0%, rgba(155,143,212,0.02) 100%);
+    display: flex; gap: 14px; align-items: flex-start;
+  }
+  .feedback-icon {
+    width: 32px; height: 32px; border-radius: 8px; background: rgba(155,143,212,0.14);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;
+  }
+  .feedback-icon svg { width: 16px; height: 16px; }
+  .feedback-body { flex: 1; }
+  .feedback-body .tag { font-size: 9px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: var(--lavender); margin-bottom: 3px; }
+  .feedback-body .name { font-size: 13px; font-weight: 600; color: var(--navy); margin-bottom: 3px; }
+  .feedback-body .desc { font-size: 10.5px; color: var(--ink-500); line-height: 1.5; }
+
+  /* ---- Price drop accent ---- */
+  .price-drop-card {
+    border-radius: 10px; padding: 14px 16px; flex: 1;
+    border: 1.5px solid rgba(242,112,89,0.30); background: rgba(242,112,89,0.06);
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .price-drop-card .tag { font-size: 8.5px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: var(--coral-deep); margin-bottom: 3px; }
+  .price-drop-card .name { font-size: 13px; font-weight: 600; color: var(--navy); line-height: 1.3; }
+  .price-drop-card .desc { font-size: 10.5px; color: var(--ink-500); line-height: 1.5; margin-top: 3px; }
+  .price-drop-card .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9px; color: var(--ink-400); margin-top: 4px; }
+
+  /* ---- Logs sidebar ---- */
+  .logs-panel {
+    margin-top: 20px; padding: 14px 18px; border-radius: 12px;
+    border: 1px solid rgba(107,163,232,0.18); background: rgba(107,163,232,0.03);
+    display: flex; gap: 14px; align-items: flex-start;
+  }
+  .logs-icon {
+    width: 32px; height: 32px; border-radius: 8px; background: rgba(107,163,232,0.12);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;
+  }
+  .logs-icon svg { width: 16px; height: 16px; }
+  .logs-body { flex: 1; }
+  .logs-body .tag { font-size: 9px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: var(--sky); margin-bottom: 3px; }
+  .logs-body .name { font-size: 13px; font-weight: 600; color: var(--navy); margin-bottom: 3px; }
+  .logs-body .desc { font-size: 10.5px; color: var(--ink-500); line-height: 1.5; }
+  .logs-body code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9px; background: rgba(107,163,232,0.10); padding: 1px 5px; border-radius: 4px; color: var(--navy); }
+
+  /* ---- Split ---- */
+  .split { display: flex; gap: 10px; }
+  .split-col { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .branch-label { font-size: 9px; font-weight: 600; color: var(--ink-400); text-align: center; }
+
+  /* ---- Legend ---- */
+  .legend { margin-top: 24px; display: flex; gap: 20px; flex-wrap: wrap; font-size: 10.5px; color: var(--ink-500); }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .bx { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="page-title">Real Estate Scout</div>
+  <div class="page-sub">System architecture — daily scan pipeline</div>
+
+  <div class="board">
+
+    <!-- ROW 1: TRIGGERS -->
+    <div class="section">Triggers</div>
+    <div class="row">
+      <div class="c trigger">
+        <div class="tag">Cloud · primary</div>
+        <div class="name">GitHub Actions</div>
+        <div class="desc">Ubuntu runner, cron schedule — ~11h avg delay on free tier</div>
+        <div class="mono">cron: 30 5 * * *</div>
+      </div>
+      <div class="c trigger">
+        <div class="tag">Local · backup</div>
+        <div class="name">macOS LaunchAgent</div>
+        <div class="desc">Same schedule, only fires if laptop is awake</div>
+        <div class="mono">com.dusan.scout.plist</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 2: INIT -->
+    <div class="section">Init sequence</div>
+    <div class="row">
+      <div class="c step">
+        <div class="tag">Step 1</div>
+        <div class="name">Load cache</div>
+        <div class="desc">Pull JSON blob from Notion — every listing ID ever seen, portal health history, price-drop tracking state</div>
+        <div class="mono">scout/cache.py → SCOUT_CACHE_BLOCK_ID</div>
+      </div>
+      <div class="c step">
+        <div class="tag">Step 2</div>
+        <div class="name">Sync decisions</div>
+        <div class="desc">Read Kandidati DB for 🚫 bad-filter flags — the only signal the scanner reads back from user review</div>
+        <div class="mono">scout/main.py → sync_decisions()</div>
+      </div>
+      <div class="price-drop-card">
+        <div class="tag">Step 3 · independent sub-process</div>
+        <div class="name">Price drop check</div>
+        <div class="desc">Checks tracked flats on HaloOglasi for price changes. Fires its own email alert immediately if a drop is detected — independent of the main scan flow.</div>
+        <div class="mono">scout/price_drops.py → check_and_alert_price_drops()</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 3: SOURCES -->
+    <div class="section">Sources — 34 portals, 3 fetch methods</div>
+
+    <div class="fetch-group" style="margin-bottom: 8px;">
+      <div class="label" style="color: var(--ink-500);">httpx — server-rendered HTML, no JS needed (24 portals)</div>
+      <div class="pills">
+        <span class="pill">nekretnine_rs</span><span class="pill">kupujemprodajem</span>
+        <span class="pill">estitor</span><span class="pill">gohome</span><span class="pill">beogradski</span>
+        <span class="pill">divis_nekretnine</span><span class="pill">rajic_nekretnine</span>
+        <span class="pill">ikat_nekretnine</span><span class="pill">beligrad</span>
+        <span class="pill">europolis</span><span class="pill">realitica</span><span class="pill">oglasi_rs</span>
+        <span class="pill">raicevic_nekretnine</span><span class="pill">kvadratnekretnine</span>
+        <span class="pill">hedonia</span><span class="pill">gardennekretnine</span>
+        <span class="pill">feniks</span><span class="pill">imovina_net</span>
+        <span class="pill">procasa</span><span class="pill">nekretninegavrilovic</span>
+        <span class="pill">unrealestate</span><span class="pill">eurorent</span>
+        <span class="pill">atasenekretnine</span><span class="pill">bliss</span>
+      </div>
+      <div class="note">unrealestate + eurorent use non-standard fetch patterns · atasenekretnine + bliss hit WP JSON API endpoints</div>
+    </div>
+
+    <div style="display: flex; gap: 8px;">
+      <div class="fetch-group" style="flex: 1;">
+        <div class="label" style="color: var(--teal);">Playwright headless — JS-rendered (7 portals)</div>
+        <div class="pills">
+          <span class="pill">art_nekretnine</span><span class="pill">fourzida</span>
+          <span class="pill">gigant</span><span class="pill">roommateor</span>
+          <span class="pill">kredium</span><span class="pill">cityexpert</span>
+          <span class="pill">beocitynekretnine</span>
+        </div>
+        <div class="note">httpx returns empty shells — content loaded via client-side JS</div>
+      </div>
+      <div class="fetch-group" style="flex: 1;">
+        <div class="label" style="color: var(--amber-deep);">Playwright stealth — anti-bot bypass (2 portals)</div>
+        <div class="pills">
+          <span class="pill">halooglasi</span><span class="pill">nadjidom</span>
+        </div>
+        <div class="note">Cloudflare / bot protection — requires playwright-stealth</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 4: PARSE + HEALTH -->
+    <div class="section">Parse &amp; paginate</div>
+    <div style="display: flex; gap: 10px;">
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 10px;">
+        <div class="row">
+          <div class="c core">
+            <div class="tag">Per-portal parser</div>
+            <div class="name">Parse listing cards</div>
+            <div class="desc">One parser module per portal. Standard shape: next_page_url() → orchestrator-GET loop. Extracts title, URL, price, size, rooms, neighborhood, photo URL.</div>
+            <div class="mono">parsers/*.py → BaseParser.parse(html, url)</div>
+          </div>
+          <div class="c core">
+            <div class="tag">Optimization</div>
+            <div class="name">Early exit on known IDs</div>
+            <div class="desc">Page 1: skip known but keep scanning (featured listings at top). Page 2+: stop on first known cache ID. Never re-fetch a cached detail page.</div>
+            <div class="mono">scout/main.py → is_seen(cache_id)</div>
+          </div>
+        </div>
+      </div>
+      <div class="health-sidebar">
+        <div class="tag">Monitoring</div>
+        <div class="name">Portal health</div>
+        <div class="desc">After each portal scan, compares today's count to 7-day rolling average</div>
+        <div class="gauge">
+          <div class="gauge-bar"><div class="gauge-fill" style="width:100%; background:var(--teal);"></div></div>
+          <div class="gauge-label">OK</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-bar"><div class="gauge-fill" style="width:22%; background:var(--amber);"></div></div>
+          <div class="gauge-label">Degraded &lt;25%</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-bar"><div class="gauge-fill" style="width:0%; background:var(--coral);"></div></div>
+          <div class="gauge-label">Broken = 0</div>
+        </div>
+        <div class="mono" style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9px; color: var(--ink-400); margin-top: 6px;">scout/health.py</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 5: FILTERS -->
+    <div class="section">Filter gate — all must pass</div>
+    <div class="row">
+      <div class="c filter">
+        <div class="tag">Filter</div>
+        <div class="name">Price range</div>
+        <div class="mono">config.MIN_PRICE ≤ p ≤ config.MAX_PRICE</div>
+      </div>
+      <div class="c filter">
+        <div class="tag">Filter</div>
+        <div class="name">Room count</div>
+        <div class="mono">rooms ≥ config.MIN_ROOMS</div>
+      </div>
+      <div class="c filter">
+        <div class="tag">Filter</div>
+        <div class="name">Size range</div>
+        <div class="mono">config.MIN_SIZE ≤ m² ≤ config.MAX_SIZE</div>
+      </div>
+      <div class="c filter">
+        <div class="tag">Filter</div>
+        <div class="name">Neighborhood</div>
+        <div class="mono">∉ config.BLOCKED_NEIGHBORHOODS</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 6: DEDUPE -->
+    <div class="section">Dedupe engine</div>
+    <div class="dedupe-panel">
+      <div class="panel-title">Weighted similarity scoring</div>
+      <div class="panel-sub">Each new candidate is compared against all previously known listings. The five signals are combined into a single 0–1 score.</div>
+
+      <div class="weight-grid">
+        <div class="weight-card">
+          <div class="pct">35%</div>
+          <div class="wlabel">Price</div>
+          <div class="wrule">exact match only</div>
+        </div>
+        <div class="weight-card">
+          <div class="pct">30%</div>
+          <div class="wlabel">Size</div>
+          <div class="wrule">within 3% tolerance</div>
+        </div>
+        <div class="weight-card">
+          <div class="pct">20%</div>
+          <div class="wlabel">Rooms</div>
+          <div class="wrule">exact or ±0.5 partial</div>
+        </div>
+        <div class="weight-card">
+          <div class="pct">15%</div>
+          <div class="wlabel">Neighborhood</div>
+          <div class="wrule">string similarity</div>
+        </div>
+      </div>
+
+      <div style="font-size: 10px; font-weight: 600; color: var(--ink-500); margin-bottom: 6px;">Score threshold</div>
+      <div class="score-bar">
+        <span style="font-size: 9px; color: var(--ink-400); font-weight: 500;">0.0</span>
+        <div class="score-track">
+          <div class="score-marker" style="left: 80%;"></div>
+        </div>
+        <span style="font-size: 9px; color: var(--ink-400); font-weight: 500;">1.0</span>
+      </div>
+      <div class="score-labels">
+        <span><strong style="color:var(--teal);">New candidate</strong> — proceeds forward</span>
+        <span>0.80</span>
+        <span><strong style="color:var(--coral);">Duplicate</strong> — silently filtered</span>
+      </div>
+      <div class="dedupe-note">
+        Override: <code>dedupe_memory.json</code> forces max score for previously-confirmed pairs — same question never asked twice
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+      <div class="c db" style="flex: 1;">
+        <div class="tag">Notion</div>
+        <div class="name">Scout cache</div>
+        <div class="desc">JSON blob in a Notion page block — every listing ID, status (new / filtered / rejected / approved), portal health history, price-drop state. Loaded at start, saved at end.</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 7: BRANCH -->
+    <div class="split">
+      <div class="split-col">
+        <div class="branch-label">score ≥ 0.80</div>
+        <div class="c discard">
+          <div class="tag">Filtered</div>
+          <div class="name">Duplicate — discarded</div>
+          <div class="desc">Silent, no Notion write, no notification. Listing already known under a different URL or portal.</div>
+        </div>
+      </div>
+      <div class="split-col">
+        <div class="branch-label">score &lt; 0.80</div>
+        <div class="c pass">
+          <div class="tag">New candidate</div>
+          <div class="name">Pushed to Kandidati</div>
+          <div class="desc">Written to Notion with Tip="Novi", Odluka="⏳ Skip", scan date, and a score breakdown note.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 8: NOTION -->
+    <div class="section">Notion — system of record</div>
+    <div class="row">
+      <div class="c db">
+        <div class="tag">Notion</div>
+        <div class="name">Stanovi DB</div>
+        <div class="desc">Master list of flats the user is interested in. Seeds the dedupe comparison pool.</div>
+      </div>
+      <div class="c db">
+        <div class="tag">Notion</div>
+        <div class="name">Kandidati DB</div>
+        <div class="desc">Every new match lands here. Reviewed each morning in the "📅 Danas" view. Skip rows are permanent audit log.</div>
+      </div>
+      <div class="c db">
+        <div class="tag">Notion</div>
+        <div class="name">Scout cache</div>
+        <div class="desc">Persistent JSON blob — listing IDs, statuses, health metrics. Loaded on start, saved at end of every run.</div>
+      </div>
+    </div>
+
+    <div class="conn"></div>
+
+    <!-- ROW 9: OUTPUTS -->
+    <div class="section">Outputs — Gmail SMTP</div>
+    <div class="row">
+      <div class="c out">
+        <div class="tag">Every run</div>
+        <div class="name">Daily summary</div>
+        <div class="desc">Portals scanned, listings seen, filtered count, deduped count, new candidates, health alerts</div>
+        <div class="mono">scout/email_report.py</div>
+      </div>
+      <div class="c out">
+        <div class="tag">Every 3 days</div>
+        <div class="name">Bad filter report</div>
+        <div class="desc">Lists 🚫 flagged entries with user comments — signals when filter tuning is needed</div>
+        <div class="mono">scout/email_report.py</div>
+      </div>
+      <div class="price-drop-card">
+        <div class="tag">On event · independent trigger</div>
+        <div class="name">Price drop alert</div>
+        <div class="desc">Fires from the price-drop check at start of run — not from the main scan flow. Tracked flats only.</div>
+        <div class="mono">scout/price_drops.py</div>
+      </div>
+    </div>
+
+    <!-- LOGS -->
+    <div class="logs-panel">
+      <div class="logs-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--sky)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+        </svg>
+      </div>
+      <div class="logs-body">
+        <div class="tag">Side artifacts · every run · not user-facing</div>
+        <div class="name">Logs &amp; trace files</div>
+        <div class="desc">
+          <code>logs/run-YYYY-MM-DD.md</code> — every listing seen, every filter-out with reason, every dedupe decision, every addition.
+          <code>logs/trace-YYYY-MM-DD.jsonl</code> — one structured record per listing for debugging ("why did / didn't this show up"). Uploaded as GH Actions artifact.
+        </div>
+      </div>
+    </div>
+
+    <!-- FEEDBACK LOOP -->
+    <div class="feedback-strip">
+      <div class="feedback-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--lavender)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+        </svg>
+      </div>
+      <div class="feedback-body">
+        <div class="tag">Feedback loop</div>
+        <div class="name">Kandidati → Sync decisions (top of pipeline)</div>
+        <div class="desc">
+          The only signal the scanner reads back is <strong>🚫 Bad filter</strong> — a listing that slipped through but shouldn't have. These get logged and surface in the periodic bad-filter report so the user knows when to tune config values. Everything else (⏳ Skip) is audit trail, no action taken.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><span class="bx" style="background:var(--cream); border:1px solid var(--ink-200);"></span> trigger</div>
+    <div class="legend-item"><span class="bx" style="background:var(--cream-warm); border:1px solid var(--ink-200);"></span> pipeline step</div>
+    <div class="legend-item"><span class="bx" style="background:var(--cream-warm); border:1px solid rgba(242,112,89,0.20);"></span> core processing</div>
+    <div class="legend-item"><span class="bx" style="background:rgba(155,143,212,0.05); border:1.5px solid rgba(155,143,212,0.30);"></span> dedupe</div>
+    <div class="legend-item"><span class="bx" style="background:rgba(242,158,76,0.06); border:1.5px solid rgba(242,158,76,0.35);"></span> health / price monitor</div>
+    <div class="legend-item"><span class="bx" style="background:var(--navy);"></span> Notion store</div>
+    <div class="legend-item"><span class="bx" style="background:rgba(61,184,176,0.06); border:1px solid rgba(61,184,176,0.22);"></span> new candidate</div>
+    <div class="legend-item"><span class="bx" style="background:var(--cream); border:1px dashed var(--ink-300);"></span> discarded</div>
+  </div>
+
+</div>
+</body>
+</html>
